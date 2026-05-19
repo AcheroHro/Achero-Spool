@@ -82,6 +82,7 @@ export const Toolbox: React.FC = () => {
   const tools = [
     { id: 'select', icon: MousePointer2, label: 'Puntero' },
     { id: 'pipe', icon: Minus, label: 'Cañería' },
+    { id: 'label', icon: Type, label: 'Etiqueta' },
   ] as const;
 
   const accessories: { type: AccessoryType; icon: any; label: string }[] = [
@@ -353,7 +354,7 @@ export const Toolbox: React.FC = () => {
       <div className="space-y-1">
         <p className="text-[9px] text-gray-500 uppercase tracking-widest font-bold mb-2 px-1 text-center">Soportes</p>
         <div className="flex flex-col gap-2">
-          {supports.map((s) => (
+          {supports.filter((s) => s.type === 'fixed').map((s) => (
             <button
               key={s.type}
               onClick={() => setTool('support', s.type)}

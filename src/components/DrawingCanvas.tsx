@@ -40,11 +40,15 @@ function cn(...inputs: ClassValue[]) {
 }
 
 const GRID_SIZE = 2;
+const MAJOR_GRID_SIZE = 10;
+const MIN_SCALE = 0.1;
+const MAX_SCALE = 5;
 const PIPE_STROKE_WIDTH = 4.0;
 const PIPE_HIT_STROKE_WIDTH = 14;
 const ACCESSORY_BASE_SIZE = 30;
 const VALVE_BASE_SIZE = 60;
-const WELD_BALL_RADIUS = 6;
+const WELD_BALL_RADIUS = 3;
+const ANGLE_GUIDE_RADIUS = 36;
 
 // Helper to calculate label text consistently
 const getPipeLabel = (points: number[], diameter: number) => {
@@ -53,6 +57,110 @@ const getPipeLabel = (points: number[], diameter: number) => {
   const lengthPixels = Math.sqrt(dx * dx + dy * dy);
   const mm = lengthPixels * 50; // 20px = 1000mm
   return `${mm.toFixed(0)}mm (${diameter}")`;
+};
+
+const getDirectionAngle = (dx: number, dy: number) => {
+  return (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+};
+
+const clampScale = (value: number) => {
+  return Math.min(Math.max(value, MIN_SCALE), MAX_SCALE);
+};
+
+const buildArcPoints = (
+  x: number,
+  y: number,
+  radius: number,
+  endAngleDeg: number,
+  stepDeg = 4,
+) => {
+  const clockwiseSweep = endAngleDeg <= 180 ? endAngleDeg : endAngleDeg - 360;
+  const steps = Math.max(4, Math.ceil(Math.abs(clockwiseSweep) / stepDeg));
+  const points: number[] = [];
+
+  for (let i = 0; i <= steps; i += 1) {
+    const angle = (clockwiseSweep * i) / steps;
+    const rad = (angle * Math.PI) / 180;
+    points.push(x + Math.cos(rad) * radius, y + Math.sin(rad) * radius);
+  }
+
+  return points;
+};
+
+const AngleGuide: React.FC<{
+  points: number[];
+  scale: number;
+  theme: "dark" | "light";
+}> = ({ points, scale, theme }) => {
+  const [x1, y1, x2, y2] = points;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const length = Math.sqrt(dx * dx + dy * dy);
+
+  if (length <= 0) return null;
+
+  const angle = getDirectionAngle(dx, dy);
+  const displayAngle = Math.round(angle);
+  const unit = 1 / scale;
+  const radius = Math.min(ANGLE_GUIDE_RADIUS * unit, Math.max(16 * unit, length * 0.65));
+  const axisLength = radius + 22 * unit;
+  const guideColor = theme === "dark" ? "#74c0fc" : "#1971c2";
+  const mutedColor = theme === "dark" ? "#adb5bd" : "#495057";
+  const labelX = x1 + Math.cos((angle * Math.PI) / 180) * (radius + 18 * unit);
+  const labelY = y1 + Math.sin((angle * Math.PI) / 180) * (radius + 18 * unit);
+
+  return (
+    <Group listening={false}>
+      <Circle
+        x={x1}
+        y={y1}
+        radius={4 * unit}
+        fill={guideColor}
+        stroke={theme === "dark" ? "#d0ebff" : "#ffffff"}
+        strokeWidth={1.5 * unit}
+      />
+      <Line
+        points={[x1, y1, x1 + axisLength, y1]}
+        stroke={mutedColor}
+        strokeWidth={1 * unit}
+        dash={[5 * unit, 4 * unit]}
+        opacity={0.75}
+      />
+      <Line
+        points={[x1, y1, x1, y1 - axisLength]}
+        stroke={mutedColor}
+        strokeWidth={1 * unit}
+        dash={[5 * unit, 4 * unit]}
+        opacity={0.55}
+      />
+      <Line
+        points={buildArcPoints(x1, y1, radius, angle)}
+        stroke={guideColor}
+        strokeWidth={2 * unit}
+        lineCap="round"
+        lineJoin="round"
+      />
+      <Line
+        points={[x1, y1, x2, y2]}
+        stroke={guideColor}
+        strokeWidth={1.5 * unit}
+        dash={[6 * unit, 5 * unit]}
+        opacity={0.85}
+      />
+      <Text
+        x={labelX - 18 * unit}
+        y={labelY - 10 * unit}
+        width={44 * unit}
+        height={20 * unit}
+        text={`${displayAngle}°`}
+        fontSize={12 * unit}
+        fontStyle="bold"
+        align="center"
+        verticalAlign="middle"
+        fill={guideColor}
+      />
+    </Group>
+  );
 };
 
 interface DimensionLabelProps {
@@ -610,6 +718,113 @@ const SupportDimensions: React.FC<{
   );
 };
 
+const AnnotationLabel: React.FC<{
+  el: DrawingElement;
+  isSelected: boolean;
+  currentTool: string;
+  fontSize: number;
+  theme?: 'dark' | 'light';
+}> = ({ el, isSelected, currentTool, fontSize, theme }) => {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(el.customLabels?.text || el.label || "Etiqueta");
+  const updateCustomLabel = useStore((s) => s.updateCustomLabel);
+  const text = el.customLabels?.text || el.label || "Etiqueta";
+
+  const commit = () => {
+    const nextValue = editValue.trim() || "Etiqueta";
+    updateCustomLabel(el.id, "text", nextValue);
+    setIsEditing(false);
+  };
+
+  return (
+    <Label
+      x={0}
+      y={0}
+      scaleX={isHovered ? 1.05 : 1}
+      scaleY={isHovered ? 1.05 : 1}
+      onDblClick={(e) => {
+        if (currentTool === "select") {
+          e.cancelBubble = true;
+          setEditValue(text);
+          setIsEditing(true);
+        }
+      }}
+      onDblTap={(e) => {
+        if (currentTool === "select") {
+          e.cancelBubble = true;
+          setEditValue(text);
+          setIsEditing(true);
+        }
+      }}
+      onMouseEnter={(e) => {
+        setIsHovered(true);
+        const container = e.target.getStage()?.container();
+        if (container) container.style.cursor = "pointer";
+      }}
+      onMouseLeave={(e) => {
+        setIsHovered(false);
+        const container = e.target.getStage()?.container();
+        if (container) container.style.cursor = "default";
+      }}
+    >
+      {isEditing ? (
+        <Html transform>
+          <div className="absolute -translate-x-1/2 -translate-y-1/2">
+            <input
+              type="text"
+              title="Editar etiqueta"
+              autoFocus
+              value={editValue}
+              onChange={(e) => setEditValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  commit();
+                } else if (e.key === "Escape") {
+                  setIsEditing(false);
+                }
+              }}
+              onBlur={commit}
+              className={cn(
+                "p-1 border-2 border-blue-500 rounded-md text-center outline-none text-sm font-bold shadow-lg",
+                theme === 'dark' ? "bg-[#1a1c1e] text-white" : "bg-white text-[#212529]"
+              )}
+              style={{ width: Math.max(90, editValue.length * 8 + 28) + "px" }}
+            />
+          </div>
+        </Html>
+      ) : (
+        <>
+          <Tag
+            fill={theme === 'dark' ? "#1e2024" : "#fff"}
+            cornerRadius={4}
+            stroke={isHovered ? "#fff" : isSelected ? "#fcc419" : "#495057"}
+            strokeWidth={isHovered ? 2 : isSelected ? 2 : 1.5}
+            shadowBlur={isHovered ? 12 : isSelected ? 10 : 2}
+            shadowColor={isHovered ? "#fff" : "black"}
+            opacity={0.95}
+          />
+          <Text
+            text={text}
+            fill={
+              isHovered
+                ? "#fff"
+                : isSelected
+                  ? "#fcc419"
+                  : theme === 'dark' ? "#fff" : "#212529"
+            }
+            padding={6}
+            fontSize={fontSize}
+            fontStyle={isSelected || isHovered ? "bold" : "normal"}
+            align="center"
+            verticalAlign="middle"
+          />
+        </>
+      )}
+    </Label>
+  );
+};
+
 // Pipe Element wrapped in React.memo for performance
 const PipeElement = React.memo<{
   el: DrawingElement;
@@ -773,6 +988,7 @@ const NodeElement = React.memo<{
     codoImg, codo45Img, teeImg, teeRedImg, reducexcImg,
     valvulaImg, bridaImg, reducerImg, supportImg
   } = images;
+  const pipeTraceColor = isSelected ? "#fcc419" : "#4dabf7";
 
   return (
     <Group key={el.id}>
@@ -815,6 +1031,16 @@ const NodeElement = React.memo<{
           }
         }}
       >
+        {el.type === "label" && (
+          <AnnotationLabel
+            el={el}
+            isSelected={isSelected}
+            currentTool={currentTool}
+            fontSize={fontSize}
+            theme={theme}
+          />
+        )}
+
         {/* Accessory visual representation */}
         {el.type === "accessory" && el.accessoryType === "elbow" && (
           codoImg ? (
@@ -941,12 +1167,12 @@ const NodeElement = React.memo<{
           <Group>
             <Circle 
               radius={WELD_BALL_RADIUS} 
-              fill="#fff" 
-              stroke={isSelected ? "#fcc419" : "#000"} 
+              fill={pipeTraceColor} 
+              stroke={pipeTraceColor} 
               strokeWidth={1} 
               opacity={isLocked ? 0.6 : 1}
               shadowBlur={isSelected ? 10 : 0}
-              shadowColor="white"
+              shadowColor={pipeTraceColor}
             />
             {weldNum !== undefined && (
               <Text 
@@ -1050,6 +1276,7 @@ export const DrawingCanvas: React.FC = () => {
   const colors = {
     bg: theme === "dark" ? "#0a0b0d" : "#ffffff",
     grid: theme === "dark" ? "#2c2e33" : "#e9ecef",
+    gridMajor: theme === "dark" ? "#454952" : "#cfd4da",
     text: theme === "dark" ? "#ffffff" : "#212529",
   };
 
@@ -1290,6 +1517,12 @@ export const DrawingCanvas: React.FC = () => {
   const [dragStartPos, setDragStartPos] = useState<Point | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const pinchRef = useRef<{
+    distance: number;
+    center: Point;
+    scale: number;
+    viewPos: Point;
+  } | null>(null);
 
   const showError = useCallback(
     (msg: string) => {
@@ -1546,6 +1779,29 @@ export const DrawingCanvas: React.FC = () => {
     return transform.point(pos);
   };
 
+  const getTouchPoint = (touch: Touch, stage: any): Point => {
+    const rect = stage.container().getBoundingClientRect();
+    return {
+      x: touch.clientX - rect.left,
+      y: touch.clientY - rect.top,
+    };
+  };
+
+  const getPinchInfo = (touches: TouchList, stage: any) => {
+    const first = getTouchPoint(touches[0], stage);
+    const second = getTouchPoint(touches[1], stage);
+    const dx = second.x - first.x;
+    const dy = second.y - first.y;
+
+    return {
+      distance: Math.sqrt(dx * dx + dy * dy),
+      center: {
+        x: (first.x + second.x) / 2,
+        y: (first.y + second.y) / 2,
+      },
+    };
+  };
+
   const handleMouseDown = (e: any) => {
     const stage = e.target.getStage();
     const relativePos = getRelativePointerPosition(stage);
@@ -1556,6 +1812,16 @@ export const DrawingCanvas: React.FC = () => {
     if (currentTool === "pipe") {
       setIsDrawing(true);
       setNewPipe([snappedX, snappedY, snappedX, snappedY]);
+    } else if (currentTool === "label") {
+      const text = window.prompt("Texto de la etiqueta", "Etiqueta");
+      if (text === null) return;
+      addElement({
+        id: nanoid(),
+        type: "label",
+        position: { x: snappedX, y: snappedY },
+        label: text.trim() || "Etiqueta",
+        customLabels: { text: text.trim() || "Etiqueta" },
+      });
     } else if (currentTool === "accessory" && selectedAccessory) {
       addElement({
         id: nanoid(),
@@ -1627,10 +1893,7 @@ export const DrawingCanvas: React.FC = () => {
             const py1 = Math.min(el.points[1], el.points[3]);
             const py2 = Math.max(el.points[1], el.points[3]);
             return px1 >= x1 && px2 <= x2 && py1 >= y1 && py2 <= y2;
-          } else if (
-            (el.type === "accessory" || el.type === "support") &&
-            el.position
-          ) {
+          } else if (el.position) {
             return (
               el.position.x >= x1 &&
               el.position.x <= x2 &&
@@ -1663,6 +1926,100 @@ export const DrawingCanvas: React.FC = () => {
     }
     setIsDrawing(false);
     setNewPipe(null);
+  };
+
+  const handleTouchStart = (e: any) => {
+    const touches = e.evt.touches as TouchList;
+
+    if (touches.length >= 2) {
+      e.evt.preventDefault();
+      const stage = e.target.getStage();
+      const pinch = getPinchInfo(touches, stage);
+
+      stage.stopDrag();
+      stage.draggable(false);
+      pinchRef.current = {
+        distance: pinch.distance,
+        center: pinch.center,
+        scale,
+        viewPos,
+      };
+
+      setIsDrawing(false);
+      setNewPipe(null);
+      setIsSelecting(false);
+      setSelectionRect(null);
+      return;
+    }
+
+    if (!pinchRef.current) {
+      handleMouseDown(e);
+    }
+  };
+
+  const handleTouchMove = (e: any) => {
+    const touches = e.evt.touches as TouchList;
+
+    if (touches.length >= 2) {
+      e.evt.preventDefault();
+      const stage = e.target.getStage();
+      const pinchStart = pinchRef.current;
+      const currentPinch = getPinchInfo(touches, stage);
+
+      if (!pinchStart || pinchStart.distance <= 0) {
+        pinchRef.current = {
+          distance: currentPinch.distance,
+          center: currentPinch.center,
+          scale,
+          viewPos,
+        };
+        return;
+      }
+
+      const newScale = clampScale(
+        pinchStart.scale * (currentPinch.distance / pinchStart.distance),
+      );
+      const pinchPointTo = {
+        x: (pinchStart.center.x - pinchStart.viewPos.x) / pinchStart.scale,
+        y: (pinchStart.center.y - pinchStart.viewPos.y) / pinchStart.scale,
+      };
+      const newPos = {
+        x: currentPinch.center.x - pinchPointTo.x * newScale,
+        y: currentPinch.center.y - pinchPointTo.y * newScale,
+      };
+
+      useStore.setState({ scale: newScale, viewPos: newPos });
+      return;
+    }
+
+    if (!pinchRef.current) {
+      handleMouseMove(e);
+    }
+  };
+
+  const handleTouchEnd = (e: any) => {
+    const touches = e.evt.touches as TouchList;
+
+    if (pinchRef.current) {
+      e.evt.preventDefault();
+      const stage = e.target.getStage();
+
+      if (touches.length >= 2) {
+        const pinch = getPinchInfo(touches, stage);
+        pinchRef.current = {
+          distance: pinch.distance,
+          center: pinch.center,
+          scale: useStore.getState().scale,
+          viewPos: useStore.getState().viewPos,
+        };
+      } else {
+        pinchRef.current = null;
+        stage.draggable(currentTool === "select");
+      }
+      return;
+    }
+
+    handleMouseUp(e);
   };
 
   return (
@@ -1714,9 +2071,9 @@ export const DrawingCanvas: React.FC = () => {
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onTouchStart={handleMouseDown}
-        onTouchMove={handleMouseMove}
-        onTouchEnd={handleMouseUp}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
         scaleX={scale}
         scaleY={scale}
         x={viewPos.x}
@@ -1727,24 +2084,32 @@ export const DrawingCanvas: React.FC = () => {
             {/* Grid */}
             {Array.from({
               length: Math.ceil(stageSize.width / GRID_SIZE) + 1,
-            }).map((_, i) => (
-              <Line
-                key={`v-${i}`}
-                points={[i * GRID_SIZE, 0, i * GRID_SIZE, stageSize.height]}
-                stroke={colors.grid}
-                strokeWidth={1}
-              />
-            ))}
+            }).map((_, i) => {
+              const position = i * GRID_SIZE;
+              const isMajorLine = position % MAJOR_GRID_SIZE === 0;
+              return (
+                <Line
+                  key={`v-${i}`}
+                  points={[position, 0, position, stageSize.height]}
+                  stroke={isMajorLine ? colors.gridMajor : colors.grid}
+                  strokeWidth={isMajorLine ? 1.5 : 1}
+                />
+              );
+            })}
             {Array.from({
               length: Math.ceil(stageSize.height / GRID_SIZE) + 1,
-            }).map((_, i) => (
-              <Line
-                key={`h-${i}`}
-                points={[0, i * GRID_SIZE, stageSize.width, i * GRID_SIZE]}
-                stroke={colors.grid}
-                strokeWidth={1}
-              />
-            ))}
+            }).map((_, i) => {
+              const position = i * GRID_SIZE;
+              const isMajorLine = position % MAJOR_GRID_SIZE === 0;
+              return (
+                <Line
+                  key={`h-${i}`}
+                  points={[0, position, stageSize.width, position]}
+                  stroke={isMajorLine ? colors.gridMajor : colors.grid}
+                  strokeWidth={isMajorLine ? 1.5 : 1}
+                />
+              );
+            })}
           </Layer>
         )}
 
@@ -1780,10 +2145,7 @@ export const DrawingCanvas: React.FC = () => {
                 />
               );
             }
-            if (
-              (el.type === "accessory" || el.type === "support") &&
-              el.position
-            ) {
+            if (el.position) {
               const baseSize =
                 el.type === "accessory"
                   ? el.accessoryType === "valve"
@@ -1831,13 +2193,16 @@ export const DrawingCanvas: React.FC = () => {
           )}
 
           {newPipe && (
-            <Line
-              points={newPipe}
-              stroke="#4dabf7"
-              strokeWidth={PIPE_STROKE_WIDTH}
-              opacity={0.5}
-              lineCap="round"
-            />
+            <>
+              <AngleGuide points={newPipe} scale={scale} theme={theme} />
+              <Line
+                points={newPipe}
+                stroke="#4dabf7"
+                strokeWidth={PIPE_STROKE_WIDTH}
+                opacity={0.5}
+                lineCap="round"
+              />
+            </>
           )}
 
           {selectedIds.length > 0 &&
@@ -1877,7 +2242,7 @@ export const DrawingCanvas: React.FC = () => {
         <div className="flex flex-col gap-1 w-fit bg-[#1e2024]/90 backdrop-blur-md border border-white/10 rounded-xl p-1 shadow-2xl">
           <button
             onClick={() =>
-              useStore.setState({ scale: Math.min(scale * 1.2, 5) })
+              useStore.setState({ scale: clampScale(scale * 1.2) })
             }
             className="p-2 hover:bg-white/10 text-gray-400 hover:text-white rounded-lg transition-colors"
             title="Zoom In"
@@ -1897,7 +2262,7 @@ export const DrawingCanvas: React.FC = () => {
           <div className="w-full h-px bg-white/10 my-0.5" />
           <button
             onClick={() =>
-              useStore.setState({ scale: Math.max(scale / 1.2, 0.1) })
+              useStore.setState({ scale: clampScale(scale / 1.2) })
             }
             className="p-2 hover:bg-white/10 text-gray-400 hover:text-white rounded-lg transition-colors"
             title="Zoom Out"

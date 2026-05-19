@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 
-export type ElementType = 'pipe' | 'accessory' | 'support';
+export type ElementType = 'pipe' | 'accessory' | 'support' | 'label';
 export type AccessoryType = 'elbow' | 'elbow45' | 'tee' | 'teered' | 'flange' | 'valve' | 'reducer' | 'reducexc' | 'weld';
 export type SupportType = 'fixed' | 'sliding' | 'guide';
 
@@ -50,7 +50,7 @@ interface AppState {
   activeSpoolName: string | null;
   activeProjectId: string | null;
   activeProjectName: string | null;
-  currentTool: 'select' | 'pipe' | 'accessory' | 'support';
+  currentTool: 'select' | 'pipe' | 'accessory' | 'support' | 'label';
   selectedAccessory: AccessoryType | null;
   selectedSupport: SupportType | null;
   currentDiameter: number;
@@ -80,7 +80,7 @@ interface AppState {
 
   // Actions
   setNotification: (notif: { message: string, type: 'error' | 'success' } | null) => void;
-  setTool: (tool: 'select' | 'pipe' | 'accessory' | 'support', type?: AccessoryType | SupportType) => void;
+  setTool: (tool: 'select' | 'pipe' | 'accessory' | 'support' | 'label', type?: AccessoryType | SupportType) => void;
   setDiameter: (diameter: number) => void;
   setSelectedId: (id: string | null) => void;
   setSelectedIds: (ids: string[]) => void;
@@ -276,7 +276,7 @@ export const useStore = create<AppState>((set, get) => ({
                 el.points[3] + dy
               ]
             };
-          } else if ((el.type === 'accessory' || el.type === 'support') && el.position) {
+          } else if (el.position) {
             return {
               ...el,
               position: { x: el.position.x + dx, y: el.position.y + dy }
@@ -332,7 +332,7 @@ export const useStore = create<AppState>((set, get) => ({
               points: newPoints,
               label: `${(Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2)) * 50).toFixed(0)}mm (${el.diameter}")`
             };
-          } else if ((el.type === 'accessory' || el.type === 'support') && el.position) {
+          } else if (el.position) {
             const rx = centerX + (el.position.x - centerX) * cos - (el.position.y - centerY) * sin;
             const ry = centerY + (el.position.x - centerX) * sin + (el.position.y - centerY) * cos;
             return {

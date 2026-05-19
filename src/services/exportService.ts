@@ -154,6 +154,18 @@ export const exportToPDF = (elements: DrawingElement[], spoolName: string, proje
       doc.setFontSize(Math.max(4, 4 * scale * 6));
       doc.setTextColor(20, 130, 60);
       doc.text(sname, tx(el.position.x) + sz / 2 + 0.5, ty(el.position.y) + 0.8);
+    } else if (el.type === 'label' && el.position) {
+      const text = el.customLabels?.text || el.label || 'Etiqueta';
+      const x = tx(el.position.x);
+      const y = ty(el.position.y);
+      doc.setFontSize(Math.max(5, 4.5 * scale * 6));
+      doc.setTextColor(40);
+      doc.setDrawColor(80);
+      doc.setFillColor(255, 255, 255);
+      const width = Math.max(16, doc.getTextWidth(text) + 4);
+      const height = Math.max(5, 5 * scale);
+      doc.roundedRect(x - width / 2, y - height / 2, width, height, 1, 1, 'FD');
+      doc.text(text, x, y + 1.2, { align: 'center' });
     }
   });
 
