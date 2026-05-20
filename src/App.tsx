@@ -231,7 +231,7 @@ export default function App() {
     try {
       setNotification({ message: 'Preparando PDF...', type: 'success' });
       const { exportToPDF } = await import('./services/exportService');
-      exportToPDF(elements, activeSpoolName || 'Spool', activeProjectName || 'Proyecto');
+      exportToPDF(elements, activeSpoolName || 'Spool', activeProjectName || 'Proyecto', user?.email || '');
       setIsExportMenuOpen(false);
       showNotif('PDF exportado', 'success');
     } catch (error) {

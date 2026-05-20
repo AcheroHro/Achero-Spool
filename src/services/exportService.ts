@@ -19,244 +19,294 @@ const supportNames: Record<string, string> = {
   guide: 'Soporte Guía'
 };
 
-export const exportToPDF = (elements: DrawingElement[], spoolName: string, projectName: string) => {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4'
-  });
+export const exportToPDF = (
+  elements: DrawingElement[],
+  spoolName: string,
+  projectName: string,
+  userName: string = ''
+) => {
+  const { setIsExporting, theme } = useStore.getState();
+  
+  // 1. Hide guidelines and selection boxes first
+  setIsExporting(true);
 
-  // ── Page geometry (landscape A4 = 297 × 210 mm) ───────────────────────────
-  const PAGE_W   = 297;
-  const PAGE_H   = 210;
-  const MARGIN   = 10;
-  const HEADER_H = 22; // reserved for title + subtitle
-
-  const areaX = MARGIN;
-  const areaY = MARGIN + HEADER_H;
-  const areaW = PAGE_W - MARGIN * 2;
-  const areaH = PAGE_H - areaY - MARGIN;
-
-  // ── Header ─────────────────────────────────────────────────────────────────
-  doc.setFontSize(13);
-  doc.setTextColor(20, 20, 20);
-  doc.text(`${projectName}  ·  ${spoolName}`, MARGIN, MARGIN + 7);
-  doc.setFontSize(7);
-  doc.setTextColor(120);
-  doc.text(`Achero_Spool  —  ${new Date().toLocaleDateString('es-AR')}`, MARGIN, MARGIN + 13);
-
-  // Drawing-area border
-  doc.setDrawColor(180);
-  doc.setLineWidth(0.15);
-  doc.rect(areaX, areaY, areaW, areaH);
-
-  // ── Bounding box of all elements ───────────────────────────────────────────
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
-  elements.forEach(el => {
-    if (el.type === 'pipe' && el.points) {
-      minX = Math.min(minX, el.points[0], el.points[2]);
-      maxX = Math.max(maxX, el.points[0], el.points[2]);
-      minY = Math.min(minY, el.points[1], el.points[3]);
-      maxY = Math.max(maxY, el.points[1], el.points[3]);
-    } else if ((el.type === 'accessory' || el.type === 'support') && el.position) {
-      minX = Math.min(minX, el.position.x);
-      maxX = Math.max(maxX, el.position.x);
-      minY = Math.min(minY, el.position.y);
-      maxY = Math.max(maxY, el.position.y);
+  // 2. Wait 100ms for React/Konva to re-render without highlights/guidelines
+  setTimeout(() => {
+    // 3. Grab the active canvas layers and merge them onto an offscreen canvas
+    const container = document.querySelector('.konvajs-content');
+    const canvases = container?.querySelectorAll('canvas');
+    if (!canvases || canvases.length === 0) {
+      alert('No se encontró el contenido del dibujo para exportar.');
+      setIsExporting(false);
+      return;
     }
-  });
 
-  // ── Fit-to-page scale + centering offset ──────────────────────────────────
-  let scale: number;
-  let offsetX: number;
-  let offsetY: number;
+    const firstCanvas = canvases[0];
+    const offscreen = document.createElement('canvas');
+    offscreen.width = firstCanvas.width;
+    offscreen.height = firstCanvas.height;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) {
+      setIsExporting(false);
+      return;
+    }
 
-  const hasElements = isFinite(minX) && elements.length > 0;
+    // Background color based on theme
+    ctx.fillStyle = theme === 'dark' ? '#0a0b0d' : '#ffffff';
+    ctx.fillRect(0, 0, offscreen.width, offscreen.height);
 
-  if (!hasElements) {
-    scale   = 0.4;
-    offsetX = areaX + areaW / 2;
-    offsetY = areaY + areaH / 2;
-  } else {
-    // Padding around the bounding box (canvas pixels) so edge elements aren't clipped
-    const PAD = 30;
-    minX -= PAD;  minY -= PAD;
-    maxX += PAD;  maxY += PAD;
+    canvases.forEach(canvas => {
+      ctx.drawImage(canvas, 0, 0);
+    });
 
-    const drawingW = maxX - minX;
-    const drawingH = maxY - minY;
+    const canvasImgData = offscreen.toDataURL('image/png');
 
-    // Fit preserving aspect ratio
-    scale = Math.min(areaW / drawingW, areaH / drawingH);
+    // 4. Create jsPDF doc
+    const doc = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4'
+    });
 
-    // Center inside the available area
-    offsetX = areaX + (areaW - drawingW * scale) / 2 - minX * scale;
-    offsetY = areaY + (areaH - drawingH * scale) / 2 - minY * scale;
-  }
+    // ── Page geometry (landscape A4 = 297 × 210 mm) ───────────────────────────
+    const areaX = 8;
+    const areaY = 8;
+    const areaW = 206;
+    const areaH = 194;
 
-  // Helpers: canvas px → PDF mm
-  const tx = (x: number) => offsetX + x * scale;
-  const ty = (y: number) => offsetY + y * scale;
+    // ── Calculate Image Scale and Centering ──────────────────────────────────
+    const canvasW = offscreen.width;
+    const canvasH = offscreen.height;
+    const aspect = canvasW / canvasH;
 
-  // ── Draw elements ──────────────────────────────────────────────────────────
-  let weldCounter = 0;
+    let imgW = areaW;
+    let imgH = areaW / aspect;
 
-  elements.forEach(el => {
-    if (el.type === 'pipe' && el.points) {
-      doc.setLineWidth(Math.max(0.3, 1.2 * scale));
-      doc.setDrawColor(0, 100, 220);
-      doc.line(tx(el.points[0]), ty(el.points[1]), tx(el.points[2]), ty(el.points[3]));
+    if (imgH > areaH) {
+      imgH = areaH;
+      imgW = areaH * aspect;
+    }
 
-      const displayLabel = el.customLabels?.main || el.label;
-      if (displayLabel) {
-        doc.setFontSize(Math.max(4, 5.5 * scale * 6));
-        doc.setTextColor(80);
-        doc.text(
-          displayLabel,
-          tx((el.points[0] + el.points[2]) / 2),
-          ty((el.points[1] + el.points[3]) / 2) - 1,
-          { align: 'center' }
-        );
-      }
+    const imgX = areaX + (areaW - imgW) / 2;
+    const imgY = areaY + (areaH - imgH) / 2;
 
-    } else if (el.type === 'accessory' && el.position) {
-      if (el.accessoryType === 'weld') {
-        weldCounter++;
-        const weldLabel = el.customLabels?.weld || String(weldCounter);
-        doc.setDrawColor(0);
-        doc.setFillColor(255, 255, 255);
-        doc.setLineWidth(0.2);
-        const r = Math.max(1.5, 3.5 * scale);
-        doc.circle(tx(el.position.x), ty(el.position.y), r, 'FD');
-        doc.setFontSize(Math.max(4, 4.5 * scale * 6));
-        doc.setTextColor(0);
-        doc.text(weldLabel, tx(el.position.x), ty(el.position.y) + 0.8, { align: 'center' });
-      } else {
-        doc.setDrawColor(220, 90, 0);
-        doc.setLineWidth(0.4);
-        const r = Math.max(1.2, 3 * scale);
-        doc.circle(tx(el.position.x), ty(el.position.y), r, 'S');
-        const name = accessoryNames[el.accessoryType || ''];
-        if (name) {
-          doc.setFontSize(Math.max(4, 4 * scale * 6));
-          doc.setTextColor(180, 60, 0);
-          doc.text(name, tx(el.position.x) + r + 0.5, ty(el.position.y) + 0.8);
+    // ── Collect BOM data ───────────────────────────────────────────────────────
+    const pipeStats: string[][] = [];
+    const pipeDetailRows: string[][] = [];
+    const accessoryStats: string[][] = [];
+    const supportStats: string[][] = [];
+
+    const pipesByDiameter: Record<number, { total: number; count: number }> = {};
+    const pipeCountByDiameter: Record<number, number> = {};
+    const accessories: Record<string, Record<number, number>> = {};
+    const supports: Record<string, Record<number, number>> = {};
+
+    elements.forEach((el) => {
+      const diameter = el.diameter || 2;
+      if (el.type === 'pipe') {
+        if (!pipesByDiameter[diameter]) pipesByDiameter[diameter] = { total: 0, count: 0 };
+
+        let lengthMm = (el.length || 0) * 50;
+        if (el.customLabels?.main) {
+          const parsed = parseFloat(el.customLabels.main);
+          if (!isNaN(parsed) && parsed > 0) lengthMm = parsed;
         }
+        pipesByDiameter[diameter].total += lengthMm;
+        pipesByDiameter[diameter].count += 1;
+        pipeCountByDiameter[diameter] = (pipeCountByDiameter[diameter] || 0) + 1;
+        pipeDetailRows.push([
+          `Niple #${pipeCountByDiameter[diameter]}`,
+          `Ø ${diameter}"`,
+          `${lengthMm.toFixed(0)} mm`
+        ]);
+      } else if (el.type === 'accessory' && el.accessoryType) {
+        if (!accessories[el.accessoryType]) accessories[el.accessoryType] = {};
+        accessories[el.accessoryType][diameter] = (accessories[el.accessoryType][diameter] || 0) + 1;
+      } else if (el.type === 'support' && el.supportType) {
+        if (!supports[el.supportType]) supports[el.supportType] = {};
+        supports[el.supportType][diameter] = (supports[el.supportType][diameter] || 0) + 1;
       }
+    });
 
-    } else if (el.type === 'support' && el.position) {
-      doc.setDrawColor(20, 180, 90);
-      doc.setLineWidth(0.4);
-      const sz = Math.max(1.5, 3 * scale);
-      doc.rect(tx(el.position.x) - sz / 2, ty(el.position.y) - sz / 2, sz, sz, 'S');
-      const sname = supportNames[el.supportType || ''] || 'SUP';
-      doc.setFontSize(Math.max(4, 4 * scale * 6));
-      doc.setTextColor(20, 130, 60);
-      doc.text(sname, tx(el.position.x) + sz / 2 + 0.5, ty(el.position.y) + 0.8);
-    } else if (el.type === 'label' && el.position) {
-      const text = el.customLabels?.text || el.label || 'Etiqueta';
-      const x = tx(el.position.x);
-      const y = ty(el.position.y);
-      doc.setFontSize(Math.max(5, 4.5 * scale * 6));
-      doc.setTextColor(40);
+    Object.entries(pipesByDiameter).forEach(([diameter, data]) => {
+      pipeStats.push([`Cañería Ø ${diameter}"`, `${data.count} uds`, `${data.total.toFixed(0)} mm`]);
+    });
+    Object.entries(accessories).forEach(([type, diameters]) => {
+      Object.entries(diameters).forEach(([diameter, count]) => {
+        accessoryStats.push([`${accessoryNames[type] || type} Ø ${diameter}"`, `${count} uds`, '-']);
+      });
+    });
+    Object.entries(supports).forEach(([type, diameters]) => {
+      Object.entries(diameters).forEach(([diameter, count]) => {
+        supportStats.push([`${supportNames[type] || type} Ø ${diameter}"`, `${count} uds`, '-']);
+      });
+    });
+
+    const summaryBOMRows = [...pipeStats, ...accessoryStats, ...supportStats];
+    const totalPages = 1;
+
+    // ── Helper to draw Sheet Frame and Cajetín ────────────────────────────────
+    const drawSheetTemplate = (pageNum: number) => {
+      // Outer border frame (8mm margin)
       doc.setDrawColor(80);
-      doc.setFillColor(255, 255, 255);
-      const width = Math.max(16, doc.getTextWidth(text) + 4);
-      const height = Math.max(5, 5 * scale);
-      doc.roundedRect(x - width / 2, y - height / 2, width, height, 1, 1, 'FD');
-      doc.text(text, x, y + 1.2, { align: 'center' });
-    }
-  });
+      doc.setLineWidth(0.3);
+      doc.rect(8, 8, 281, 194); // boundary coordinates: (8, 8) to (289, 202)
 
-  // ── Page 2: BOM ────────────────────────────────────────────────────────────
-  doc.addPage();
-  doc.setFontSize(14);
-  doc.setTextColor(0);
-  doc.text(`Listado de Materiales (BOM)  ·  ${spoolName}`, 10, 15);
-  doc.setFontSize(9);
-  doc.setTextColor(100);
-  doc.text(`Proyecto: ${projectName}`, 10, 21);
+      // Vertical line separating drawing/data area and info/BOM panel
+      doc.line(214, 8, 214, 202);
 
-  const pipeStats: string[][]   = [];
-  const pipeDetailRows: string[][] = [];
-  const accessoryStats: string[][] = [];
-  const supportStats: string[][]   = [];
+      // Title Block (Cajetín) outer boundaries: (214, 162) to (289, 202)
+      doc.line(214, 162, 289, 162);
 
-  const pipesByDiameter: Record<number, { total: number; count: number }> = {};
-  const pipeCountByDiameter: Record<number, number> = {};
-  const accessories: Record<string, Record<number, number>> = {};
-  const supports: Record<string, Record<number, number>> = {};
+      // Horizontal title block subdivisions
+      doc.setLineWidth(0.15);
+      doc.line(214, 170, 289, 170); // logo header row
+      doc.line(214, 179, 289, 179); // project row
+      doc.line(214, 188, 289, 188); // spool row
+      doc.line(214, 195, 289, 195); // date & scale row
+      
+      // Vertical subdivision line for date/scale and designer/revision rows
+      doc.line(251.5, 188, 251.5, 202);
 
-  elements.forEach((el) => {
-    const diameter = el.diameter || 2;
-    if (el.type === 'pipe') {
-      if (!pipesByDiameter[diameter]) pipesByDiameter[diameter] = { total: 0, count: 0 };
+      // Modern aesthetic blue rectangle at top-left of Cajetín
+      doc.setFillColor(41, 128, 185);
+      doc.rect(214, 162.1, 2, 7.8, 'F');
 
-      let lengthMm = (el.length || 0) * 50;
-      if (el.customLabels?.main) {
-        const parsed = parseFloat(el.customLabels.main);
-        if (!isNaN(parsed) && parsed > 0) lengthMm = parsed;
-      }
-      pipesByDiameter[diameter].total += lengthMm;
-      pipesByDiameter[diameter].count += 1;
-      pipeCountByDiameter[diameter] = (pipeCountByDiameter[diameter] || 0) + 1;
-      pipeDetailRows.push([
-        `Niple #${pipeCountByDiameter[diameter]}`,
-        `Ø ${diameter}"`,
-        `${lengthMm.toFixed(0)} mm`
-      ]);
-    } else if (el.type === 'accessory' && el.accessoryType) {
-      if (!accessories[el.accessoryType]) accessories[el.accessoryType] = {};
-      accessories[el.accessoryType][diameter] = (accessories[el.accessoryType][diameter] || 0) + 1;
-    } else if (el.type === 'support' && el.supportType) {
-      if (!supports[el.supportType]) supports[el.supportType] = {};
-      supports[el.supportType][diameter] = (supports[el.supportType][diameter] || 0) + 1;
-    }
-  });
+      // Title block Text Branded Header
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(41, 128, 185);
+      doc.text('ACHERO SPOOL', 218, 167.5);
 
-  Object.entries(pipesByDiameter).forEach(([diameter, data]) => {
-    pipeStats.push([`Cañería Ø ${diameter}"`, `${data.count} pcs`, `${data.total.toFixed(0)} mm`]);
-  });
-  Object.entries(accessories).forEach(([type, diameters]) => {
-    Object.entries(diameters).forEach(([diameter, count]) => {
-      accessoryStats.push([`${accessoryNames[type] || type} Ø ${diameter}"`, `${count} pcs`, '-']);
-    });
-  });
-  Object.entries(supports).forEach(([type, diameters]) => {
-    Object.entries(diameters).forEach(([diameter, count]) => {
-      supportStats.push([`${supportNames[type] || type} Ø ${diameter}"`, `${count} pcs`, '-']);
-    });
-  });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6);
+      doc.setTextColor(120);
+      doc.text('PLANO UNIFILAR', 260, 167);
 
-  autoTable(doc, {
-    startY: 28,
-    head: [['Descripción / Item', 'Cantidad', 'Longitud Total']],
-    body: [...pipeStats, ...accessoryStats, ...supportStats],
-    theme: 'grid',
-    headStyles: { fillColor: [41, 128, 185], textColor: 255 },
-    styles: { fontSize: 9 }
-  });
+      // Project Row Info
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('PROYECTO:', 216, 173);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(40);
+      const truncatedProject = doc.splitTextToSize(projectName, 71);
+      doc.text(truncatedProject, 216, 176.5);
 
-  if (pipeDetailRows.length > 0) {
-    const summaryTable = (doc as any).lastAutoTable;
-    const startY = (summaryTable?.finalY || 28) + 12;
-    doc.setFontSize(11);
-    doc.setTextColor(0);
-    doc.text('Detalle de Niples', 10, startY - 3);
+      // Spool Row Info
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('SPOOL / DIBUJO:', 216, 182);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(40);
+      const truncatedSpool = doc.splitTextToSize(spoolName, 71);
+      doc.text(truncatedSpool, 216, 185.5);
+
+      // Date
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('FECHA:', 216, 191);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(40);
+      doc.text(new Date().toLocaleDateString('es-AR'), 216, 194);
+
+      // Scale
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('ESCALA:', 253.5, 191);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(40);
+      doc.text('IND.', 253.5, 194); // custom screen-adjusted scale indicated in the drawing
+
+      // Designer (Operator)
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('DISEÑÓ:', 216, 198);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.5);
+      doc.setTextColor(40);
+      const truncatedUser = userName.length > 25 ? userName.slice(0, 22) + '...' : userName;
+      doc.text(truncatedUser || 'OPERADOR', 216, 201);
+
+      // Revision / Sheet Number
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.5);
+      doc.setTextColor(140);
+      doc.text('HOJA / REV:', 253.5, 198);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(40);
+      doc.text(`${pageNum} de ${totalPages} (R0)`, 253.5, 201);
+    };
+
+    // Draw the sheet layout template for Page 1
+    drawSheetTemplate(1);
+
+    // Render the high-definition canvas image inside the drawing area of the PDF sheet
+    doc.addImage(canvasImgData, 'PNG', imgX, imgY, imgW, imgH);
+
+    // Render the Summary BOM Table in the right panel on Page 1
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(50);
+    doc.text('LISTADO DE MATERIALES (BOM)', 215, 12);
+
     autoTable(doc, {
-      startY,
-      head: [['Niple', 'Diámetro', 'Medida']],
-      body: pipeDetailRows,
+      startY: 14,
+      margin: { left: 215, right: 9 },
+      tableWidth: 73,
+      head: [['Descripción / Item', 'Cant.', 'L. Total']],
+      body: summaryBOMRows,
       theme: 'grid',
-      headStyles: { fillColor: [22, 163, 74], textColor: 255 },
-      styles: { fontSize: 9 },
-      columnStyles: { 0: { cellWidth: 45 }, 1: { cellWidth: 35 }, 2: { cellWidth: 45 } }
+      headStyles: { fillColor: [41, 128, 185], textColor: 255, fontSize: 6, cellPadding: 1 },
+      styles: { fontSize: 5.5, cellPadding: 0.8, font: 'helvetica' },
+      columnStyles: {
+        0: { cellWidth: 38 },
+        1: { cellWidth: 15, halign: 'center' },
+        2: { cellWidth: 20, halign: 'right' }
+      }
     });
-  }
 
-  const safeFilename = `${projectName}_${spoolName}`.replace(/[<>:"/\\|?*]/g, '_');
-  doc.save(`${safeFilename}.pdf`);
+    // Render the Detailed Niple table right below the Summary BOM table if it exists
+    if (pipeDetailRows.length > 0) {
+      const summaryTable = (doc as any).lastAutoTable;
+      const nextY = summaryTable ? summaryTable.finalY : 14;
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(50);
+      doc.text('DETALLE DE NIPLES (CORTE)', 215, nextY + 6);
+
+      autoTable(doc, {
+        startY: nextY + 8,
+        margin: { left: 215, right: 9 },
+        tableWidth: 73,
+        head: [['Niple', 'Ø', 'Medida']],
+        body: pipeDetailRows,
+        theme: 'grid',
+        headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 6, cellPadding: 1 },
+        styles: { fontSize: 5.5, cellPadding: 0.8, font: 'helvetica' },
+        columnStyles: {
+          0: { cellWidth: 25 },
+          1: { cellWidth: 15, halign: 'center' },
+          2: { cellWidth: 33, halign: 'right' }
+        }
+      });
+    }
+
+    const safeFilename = `${projectName}_${spoolName}`.replace(/[<>:"/\\|?*]/g, '_');
+    doc.save(`${safeFilename}.pdf`);
+
+    // Reset exporting state to show guides again
+    setIsExporting(false);
+  }, 100);
 };
 
 export const exportToDXF = (elements: DrawingElement[], spoolName: string) => {
