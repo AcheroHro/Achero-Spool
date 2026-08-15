@@ -382,16 +382,21 @@ export default function App() {
             Diseño profesional de spools de cañerías con precisión milimétrica desde tu móvil.
           </p>
           <form onSubmit={login} className="w-full space-y-3">
+            <label htmlFor="login-email" className="sr-only">
+              Email
+            </label>
             <input
+              id="login-email"
               type="email"
+              required
               value={loginEmail}
               onChange={(event) => setLoginEmail(event.target.value)}
               placeholder="tu@email.com"
-              className="w-full bg-[#0f1115] text-white border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-blue-500"
+              className="w-full bg-[#0f1115] text-white border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500"
             />
             <button
               type="submit"
-              className="w-full bg-white text-black font-bold py-4 rounded-xl flex items-center justify-center gap-3 hover:bg-gray-200 transition-all active:scale-95"
+              className="w-full bg-white text-black font-bold py-4 rounded-xl flex items-center justify-center gap-3 hover:bg-gray-200 transition-all active:scale-95 focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#16181d]"
             >
               Ingresar
             </button>
@@ -417,7 +422,7 @@ export default function App() {
       {/* Header */}
       <header className="h-14 bg-[#16181d] border-b border-gray-800 flex items-center justify-between px-4 shrink-0">
         <div className="flex items-center gap-3">
-          <button onClick={() => setIsSidebarOpen(true)} className="p-2 text-gray-400" title="Abrir menú">
+          <button onClick={() => setIsSidebarOpen(true)} className="p-2 text-gray-400 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg transition-colors" aria-label="Abrir menú principal" title="Abrir menú">
             <Menu size={20} />
           </button>
           <div className="flex items-center gap-1.5">
@@ -440,7 +445,8 @@ export default function App() {
               <button
                 onClick={undo}
                 disabled={!canUndo}
-                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white disabled:opacity-30 disabled:hover:text-gray-400 disabled:cursor-not-allowed"
+                aria-label="Deshacer última acción"
+                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30 disabled:hover:text-gray-400 disabled:cursor-not-allowed transition-colors"
                 title="Deshacer"
               >
                 <Undo2 size={18} />
@@ -448,21 +454,24 @@ export default function App() {
               <button
                 onClick={redo}
                 disabled={!canRedo}
-                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white disabled:opacity-30 disabled:hover:text-gray-400 disabled:cursor-not-allowed"
+                aria-label="Rehacer última acción"
+                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-30 disabled:hover:text-gray-400 disabled:cursor-not-allowed transition-colors"
                 title="Rehacer"
               >
                 <Redo2 size={18} />
               </button>
               <button
                 onClick={() => setIsExportMenuOpen(!isExportMenuOpen)}
-                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white"
+                aria-label="Exportar dibujo"
+                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                 title="Exportar"
               >
                 <FileDown size={18} />
               </button>
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white"
+                aria-label="Importar archivo DXF"
+                className="p-2 bg-[#2c2e33] rounded-lg text-gray-400 hover:text-white focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
                 title="Importar DXF"
               >
                 <FileUp size={18} />
@@ -472,7 +481,8 @@ export default function App() {
           {activeView === 'draw' && (
             <button
               onClick={() => saveSpool(false)}
-              className={`flex items-center gap-2 px-3 py-1.5 text-[10px] uppercase font-bold rounded-lg transition-colors ${
+              aria-label={isDirty ? 'Guardar cambios del dibujo' : 'Dibujo guardado'}
+              className={`flex items-center gap-2 px-3 py-1.5 text-[10px] uppercase font-bold rounded-lg transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 isDirty ? 'bg-blue-600 hover:bg-blue-500' : 'bg-gray-700 text-gray-400'
               }`}
               title="Guardar dibujo"
@@ -507,7 +517,8 @@ export default function App() {
             <span className="text-sm font-medium">{notification?.message}</span>
             <button
               onClick={() => setNotification(null)}
-              className="ml-2 p-1 hover:bg-white/10 rounded-full transition-colors"
+              aria-label="Cerrar notificación"
+              className="ml-2 p-1 hover:bg-white/10 rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-white"
               title="Cerrar"
             >
               <X size={14} className={notification?.type === 'error' ? 'text-red-300' : 'text-emerald-300'} />
